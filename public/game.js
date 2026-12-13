@@ -1,23 +1,15 @@
 import { Game, TILES, TOOLS, UPGRADES, W, H, idx } from './sim.js';
 import { RELAY_URL } from './relay-config.js';
+import { createRenderer } from './render3d.js';
 
-const TILE = 34;
 const CONDUITS = ['power', 'cool', 'net'];
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const KIND_COL = { power: '#f2b93b', cool: '#4fc8f5', net: '#8ce05a' };
-const ACCENT = { gen: '#f2b93b', chiller: '#4fc8f5', gateway: '#8ce05a', merge: '#8ce05a', split: '#8ce05a', server: '#b48cf2' };
-const GLYPH = { gen: '⚡', chiller: '❄', gateway: '🌐' };
 
 const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const dpr = Math.min(2, window.devicePixelRatio || 1);
-canvas.width = W * TILE * dpr;
-canvas.height = H * TILE * dpr;
-ctx.scale(dpr, dpr);
-
 const $ = (id) => document.getElementById(id);
 
 let game = new Game();
+const view3d = createRenderer(canvas, () => game);
 let mode = 'solo'; // 'solo' | 'mp'
 let tool = 'server';
 let hover = { x: -1, y: -1 };
@@ -140,11 +132,15 @@ function selectTool(t) {
 
 // ---------------- Maus ----------------
 function cellFromEvent(e) {
-  const r = canvas.getBoundingClientRect();
-  return {
-    x: Math.floor(((e.clientX - r.left) / r.width) * W),
-    y: Math.floor(((e.clientY - r.top) / r.height) * H),
-  };
+  return view3d.pick(e.clientX, e.clientY);
+}
+
+// Darf an dieser Stelle gebaut oder geloescht werden?
+function hoverOk() {
+  if (!tool || !inGrid(hover)) return false;
+  const occupied = !!game.cells[idx(hover.x, hover.y)];
+  if (tool === 'erase') return occupied;
+  return !occupied && game.credits >= TILES[tool].cost;
 }
 
 const inGrid = (p) => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H;
@@ -165,20 +161,47 @@ function buildAt(p, erase) {
   act({ type: 'build', x: p.x, y: p.y, tile: tool });
 }
 
+// Shift+Ziehen oder mittlere Taste dreht die Kamera, das Rad zoomt.
+let dragging = false;
+let dragX = 0;
+let dragY = 0;
+
 canvas.addEventListener('mousemove', (e) => {
+  if (dragging) {
+    view3d.orbit(e.clientX - dragX, e.clientY - dragY);
+    dragX = e.clientX;
+    dragY = e.clientY;
+    return;
+  }
   hover = cellFromEvent(e);
   if (painting && (CONDUITS.includes(tool) || tool === 'erase')) buildAt(hover, paintErase);
 });
 canvas.addEventListener('mouseleave', () => { hover = { x: -1, y: -1 }; });
 canvas.addEventListener('mousedown', (e) => {
   e.preventDefault();
+  if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    dragging = true;
+    dragX = e.clientX;
+    dragY = e.clientY;
+    view3d.setOverview(true); // Uebersicht, damit beim Drehen nichts wegfaellt
+    return;
+  }
   painting = true;
   paintErase = e.button === 2;
   lastPainted = -1;
   buildAt(cellFromEvent(e), paintErase);
 });
-window.addEventListener('mouseup', () => { painting = false; lastPainted = -1; });
+window.addEventListener('mouseup', () => {
+  painting = false;
+  dragging = false;
+  lastPainted = -1;
+  view3d.setOverview(false);
+});
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  view3d.zoom(e.deltaY > 0 ? 1.08 : 0.93);
+}, { passive: false });
 
 window.addEventListener('keydown', (e) => {
   const n = parseInt(e.key, 10);
@@ -186,148 +209,6 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'x' || e.key === 'X') selectTool('erase');
   else if (e.key === 'Escape') selectTool(null);
 });
-
-// ---------------- Zeichnen ----------------
-function roundRect(x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function drawConduit(x, y, type) {
-  const kind = TILES[type].ports[0];
-  const cx = x * TILE + TILE / 2;
-  const cy = y * TILE + TILE / 2;
-  const links = DIRS.filter(([dx, dy]) => {
-    const n = game.get(x + dx, y + dy);
-    return n && TILES[n].ports.includes(kind);
-  });
-  ctx.lineCap = 'round';
-  const paths = () => {
-    ctx.beginPath();
-    for (const [dx, dy] of links) {
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + dx * (TILE / 2 - 1), cy + dy * (TILE / 2 - 1));
-    }
-  };
-  paths();
-  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-  ctx.lineWidth = 9;
-  ctx.stroke();
-  paths();
-  ctx.strokeStyle = KIND_COL[kind];
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.fillStyle = KIND_COL[kind];
-  ctx.beginPath();
-  ctx.arc(cx, cy, 3.4, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawServer(px, py, e) {
-  const bar = e > 0.99 ? '#8ce05a' : e > 0.01 ? '#f2b93b' : '#ff6b6b';
-  ctx.fillStyle = bar;
-  ctx.globalAlpha = e > 0.99 ? 1 : 0.35 + 0.55 * e;
-  for (let k = 0; k < 3; k++) {
-    roundRect(px + 7, py + 8 + k * 7, TILE - 14, 4, 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(0,0,0,0.5)';
-  ctx.fillRect(px + 6, py + TILE - 9, TILE - 12, 4);
-  ctx.fillStyle = bar;
-  ctx.fillRect(px + 6, py + TILE - 9, (TILE - 12) * Math.max(0.04, e), 4);
-}
-
-function drawMachine(x, y, type) {
-  const px = x * TILE, py = y * TILE;
-  const accent = ACCENT[type];
-  const cx = px + TILE / 2, cy = py + TILE / 2;
-  roundRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5, 6);
-  ctx.fillStyle = '#14202c';
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  if (type === 'server') return drawServer(px, py, game.eff[idx(x, y)] || 0);
-
-  if (type === 'merge' || type === 'split') {
-    const arms = type === 'merge'
-      ? [[-8, -8], [8, -8], [0, 9]]
-      : [[0, -9], [-8, 8], [8, 8]];
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (const [dx, dy] of arms) { ctx.moveTo(cx, cy); ctx.lineTo(cx + dx, cy + dy); }
-    ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '17px "Segoe UI Emoji", "Segoe UI", system-ui';
-  ctx.fillStyle = accent;
-  ctx.fillText(GLYPH[type], cx, cy + 1);
-}
-
-function drawHover() {
-  if (!inGrid(hover) || !tool) return;
-  const { x, y } = hover;
-  const ok = !game.cells[idx(x, y)] && game.credits >= TILES[tool].cost;
-  const col = ok ? 'rgba(56,224,176,' : 'rgba(255,107,107,';
-
-  if (CONDUITS.includes(tool)) {
-    const cx = x * TILE + TILE / 2, cy = y * TILE + TILE / 2;
-    ctx.strokeStyle = col + '0.85)';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    for (const [dx, dy] of DIRS) {
-      const n = game.get(x + dx, y + dy);
-      if (!n || !TILES[n].ports.includes(tool)) continue;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + dx * (TILE / 2 - 1), cy + dy * (TILE / 2 - 1));
-      ctx.stroke();
-    }
-  }
-  roundRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4, 5);
-  ctx.fillStyle = col + '0.16)';
-  ctx.fill();
-  ctx.strokeStyle = col + '0.9)';
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-}
-
-function draw() {
-  const w = W * TILE, h = H * TILE;
-  ctx.clearRect(0, 0, w, h);
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 0; x <= W; x++) { ctx.moveTo(x * TILE + 0.5, 0); ctx.lineTo(x * TILE + 0.5, h); }
-  for (let y = 0; y <= H; y++) { ctx.moveTo(0, y * TILE + 0.5); ctx.lineTo(w, y * TILE + 0.5); }
-  ctx.stroke();
-
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const t = game.cells[idx(x, y)];
-      if (!t) continue;
-      if (CONDUITS.includes(t)) drawConduit(x, y, t);
-      else drawMachine(x, y, t);
-    }
-  }
-  drawHover();
-}
 
 // ---------------- HUD ----------------
 const netEls = {};
@@ -408,18 +289,6 @@ function updateHud() {
 }
 
 // ---------------- Loop ----------------
-function fit() {
-  const main = document.querySelector('main');
-  const s = Math.min(
-    Math.max(200, main.clientWidth - 26) / (W * TILE),
-    Math.max(160, main.clientHeight - 96) / (H * TILE),
-    1.15,
-  );
-  canvas.style.width = Math.round(W * TILE * s) + 'px';
-  canvas.style.height = Math.round(H * TILE * s) + 'px';
-}
-window.addEventListener('resize', fit);
-
 let last = performance.now();
 let lastUi = 0;
 function loop(now) {
@@ -427,14 +296,13 @@ function loop(now) {
   last = now;
   if (mode === 'solo') game.tick(dt);
   if (game.dirty) game.recompute();
-  draw();
+  view3d.draw({ hover, ok: hoverOk() });
   if (now - lastUi > 100) { updateHud(); lastUi = now; }
   requestAnimationFrame(loop);
 }
 
 // ---------------- Start ----------------
 selectTool('server');
-fit();
 
 $('btnSolo').onclick = () => {
   game = new Game();
