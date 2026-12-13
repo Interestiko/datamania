@@ -115,11 +115,13 @@ function pushBox(arr, x0, y0, z0, x1, y1, z1, side, top) {
   };
   const dark = [side[0] * 0.78, side[1] * 0.78, side[2] * 0.78];
   face(x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, 0, 1, 0, top);        // oben
-  face(x0, y0, z1, x1, y0, z1, x1, y0, z0, x0, y0, z0, 0, -1, 0, dark);       // unten
-  face(x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 1, 0, 0, side);        // rechts
-  face(x0, y0, z1, x0, y0, z0, x0, y1, z0, x0, y1, z1, -1, 0, 0, side);       // links
-  face(x0, y0, z1, x0, y1, z1, x1, y1, z1, x1, y0, z1, 0, 0, 1, side);        // vorne
-  face(x1, y0, z0, x1, y1, z0, x0, y1, z0, x0, y0, z0, 0, 0, -1, side);       // hinten
+  // Eckpunkte je Flaeche gegen den Uhrzeigersinn von aussen gesehen,
+  // sonst schneidet das Aussortieren der Rueckseiten die Wand weg.
+  face(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, 0, -1, 0, dark);       // unten
+  face(x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1, 1, 0, 0, side);        // rechts
+  face(x0, y0, z1, x0, y1, z1, x0, y1, z0, x0, y0, z0, -1, 0, 0, side);       // links
+  face(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, 0, 0, 1, side);        // vorne
+  face(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, side);       // hinten
 }
 
 const VERT = `
@@ -353,6 +355,7 @@ export function createRenderer(canvas, getGame) {
     }
 
     // Feld unter der Maus hervorheben
+    hoverCount = 0;
     if (ctxState && ctxState.hover && ctxState.hover.x >= 0) {
       const { x, y } = ctxState.hover;
       const ok = ctxState.ok;
@@ -388,8 +391,9 @@ export function createRenderer(canvas, getGame) {
     const un = (z) => {
       const x = inv[0] * nx + inv[4] * ny + inv[8] * z + inv[12];
       const y = inv[1] * nx + inv[5] * ny + inv[9] * z + inv[13];
+      const zz = inv[2] * nx + inv[6] * ny + inv[10] * z + inv[14];
       const w = inv[3] * nx + inv[7] * ny + inv[11] * z + inv[15];
-      return [x / w, y / w];
+      return [x / w, y / w, zz / w];
     };
     const a = un(-1);
     const b = un(1);
@@ -398,7 +402,7 @@ export function createRenderer(canvas, getGame) {
     const t = -a[1] / dirY;
     if (t < 0) return { x: -1, y: -1 };
     const wx = a[0] + (b[0] - a[0]) * t;
-    const wz = a[1] + (b[1] - a[1]) * t;
+    const wz = a[2] + (b[2] - a[2]) * t;
     return { x: Math.floor(wx), y: Math.floor(wz) };
   }
 
