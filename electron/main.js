@@ -1,10 +1,13 @@
 // DataMania - Desktop-Hülle. Startet den Spielserver im Programm und öffnet das Fenster.
 import { app, BrowserWindow, shell } from 'electron';
 import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import updater from 'electron-updater';
 import { startServer } from '../server.js';
 
 const { autoUpdater } = updater;
+const iconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icon.png');
 let win = null;
 
 async function openGame() {
@@ -18,6 +21,7 @@ async function openGame() {
     minHeight: 640,
     backgroundColor: '#080c12',
     title: 'DataMania',
+    icon: iconPath,
     autoHideMenuBar: true,
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
