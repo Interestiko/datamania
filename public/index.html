@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DataMania – Rechenzentrum Tycoon</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">DATA<span>MANIA</span></div>
+    <div class="hud">
+      <div class="hudItem"><label>Credits</label><b id="hudCredits">0</b></div>
+      <div class="hudItem"><label>Einnahmen</label><b id="hudIncome">0/s</b></div>
+      <div class="hudItem"><label>Compute</label><b id="hudCompute">0 TF/s</b></div>
+      <div class="hudItem"><label>Forschung</label><b id="hudRp">0 RP</b></div>
+      <div class="hudItem room" id="roomBox" hidden><label>Raum</label><b id="roomCode">–</b></div>
+    </div>
+  </header>
+
+  <aside id="toolbar">
+    <h3>Bauen</h3>
+    <div id="tools"></div>
+    <div class="hint">
+      <b>1–9</b> Werkzeug wählen<br />
+      <b>Rechtsklick</b> oder <b>X</b> löscht<br />
+      <b>Ziehen</b> malt Kabel &amp; Rohre
+    </div>
+  </aside>
+
+  <main>
+    <div class="stage">
+      <canvas id="c"></canvas>
+      <div id="warn" class="warn" hidden></div>
+    </div>
+    <div class="job">
+      <div class="jobTop"><span id="jobName">Training 1</span><span id="jobNum">0 / 0 TF</span></div>
+      <div class="bar"><i id="jobBar"></i></div>
+    </div>
+  </main>
+
+  <aside id="side">
+    <h3>Versorgung</h3>
+    <div class="nets" id="nets"></div>
+    <h3>Forschung</h3>
+    <div id="techs"></div>
+    <div class="players" id="players"></div>
+  </aside>
+</div>
+
+<div id="menu">
+  <div class="card">
+    <h1>DATA<span>MANIA</span></h1>
+    <p class="sub">Baue ein Rechenzentrum: Strom, Kühlung, LAN-Kabel und Server für das KI-Training.</p>
+    <div class="side">
+      <h2>Einzelspieler</h2>
+      <p>Baue allein. Läuft direkt im Browser.</p>
+      <button id="btnSolo" class="primary">Spiel starten</button>
+    </div>
+    <div class="side">
+      <h2>Multiplayer (Koop)</h2>
+      <p>Gleicher Raumcode = gleiches Rechenzentrum. Bis zu 8 Spieler bauen zusammen.</p>
+      <div class="duo">
+        <input id="hostIp" class="wide" placeholder="Host-IP (leer = dieser PC)" maxlength="45" />
+        <input id="hostPort" class="narrow" placeholder="Port" value="3000" maxlength="5" inputmode="numeric" />
+      </div>
+      <input id="roomInput" placeholder="Raumcode, z. B. team42" maxlength="12" />
+      <input id="nameInput" placeholder="Dein Name" maxlength="16" />
+      <button id="btnMp">Raum betreten</button>
+    </div>
+    <p class="err" id="menuErr"></p>
+  </div>
+</div>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

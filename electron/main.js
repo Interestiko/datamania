@@ -1,0 +1,36 @@
+// DataMania - Desktop-Hülle. Startet den Spielserver im Programm und öffnet das Fenster.
+import { app, BrowserWindow, shell } from 'electron';
+import { once } from 'node:events';
+import updater from 'electron-updater';
+import { startServer } from '../server.js';
+
+const { autoUpdater } = updater;
+let win = null;
+
+async function openGame() {
+  const srv = startServer(0, '127.0.0.1'); // 0 = freier Port, nur lokal erreichbar
+  await once(srv, 'listening');
+
+  win = new BrowserWindow({
+    width: 1440,
+    height: 940,
+    minWidth: 900,
+    minHeight: 640,
+    backgroundColor: '#080c12',
+    title: 'DataMania',
+    autoHideMenuBar: true,
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  await win.loadURL(`http://127.0.0.1:${srv.address().port}/`);
+}
+
+app.whenReady().then(async () => {
+  await openGame();
+  // Updates nur in der fertigen App, nicht in der Entwicklung
+  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify();
+});
+
+app.on('window-all-closed', () => app.quit());
