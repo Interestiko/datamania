@@ -1,6 +1,6 @@
 {
   "name": "datamania",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "DataMania – Rechenzentrum aufbauen mit Strom, Kühlung, LAN-Kabeln und KI-Training. Einzelspieler und Koop.",
   "author": "DataMania",
   "type": "module",
@@ -10,7 +10,7 @@
     "app": "electron .",
     "test": "node test/sim.test.js",
     "build": "electron-builder --win",
-    "release": "electron-builder --win --publish always"
+    "release": "npm run build && node tools/publish.mjs"
   },
   "build": {
     "appId": "de.datamania.game",
