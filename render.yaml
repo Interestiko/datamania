@@ -1,0 +1,11 @@
+# Render-Vorlage fuer den Vermittlungsserver.
+# Kostenlos: Plan "free", keine Karte noetig.
+services:
+  - type: web
+    name: datamania-relay
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: echo keine Abhaengigkeiten
+    startCommand: node relay.js
+    autoDeployTrigger: commit

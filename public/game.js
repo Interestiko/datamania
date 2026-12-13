@@ -1,4 +1,5 @@
 import { Game, TILES, TOOLS, UPGRADES, W, H, idx } from './sim.js';
+import { RELAY_URL } from './relay-config.js';
 
 const TILE = 34;
 const CONDUITS = ['power', 'cool', 'net'];
@@ -30,17 +31,15 @@ let pollTimer = null;
 let apiBase = ''; // '' = der Server, der diese Seite ausliefert (eigener PC)
 let hostLabel = '';
 
-// IP-Feld + Port-Feld -> "http://100.1.2.3:3000". Leere IP = dieser PC.
-function baseFrom(ipRaw, portRaw) {
-  const ip = String(ipRaw || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').replace(/:\d+$/, '');
-  if (!ip) return '';
-  return `http://${ip}:${String(portRaw || '').trim() || 3000}`;
+// Code so lesen, wie der Vermittlungsserver ihn ausgibt.
+function normalizeCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
 // ---------------- Multiplayer ----------------
-async function joinRoom(code, name, ipRaw, portRaw) {
-  apiBase = baseFrom(ipRaw, portRaw);
-  hostLabel = apiBase ? apiBase.slice(7) : 'dieser PC';
+async function joinRoom(code, name, base, label) {
+  apiBase = base;
+  hostLabel = label;
   let res;
   try {
     res = await fetch(apiBase + '/api/join', {
@@ -50,12 +49,12 @@ async function joinRoom(code, name, ipRaw, portRaw) {
     });
   } catch {
     apiBase = '';
-    throw new Error(`Host ${hostLabel} nicht erreichbar. Läuft dort "npm start" und ist der Port offen?`);
+    throw new Error(`${hostLabel} ist nicht erreichbar. Ist der Host noch im Spiel?`);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     apiBase = '';
-    throw new Error(data.error || `Host ${hostLabel} hat den Beitritt abgelehnt.`);
+    throw new Error(data.error || `${hostLabel} hat den Beitritt abgelehnt.`);
   }
   room = data.state.code;
   playerId = data.id;
@@ -63,7 +62,7 @@ async function joinRoom(code, name, ipRaw, portRaw) {
   game = new Game();
   applyRemote(data.state);
   $('roomBox').hidden = false;
-  $('roomCode').textContent = `${room} · ${hostLabel}`;
+  $('roomCode').textContent = `${room.toUpperCase()} · ${hostLabel}`;
   $('menu').hidden = true;
   pollTimer = setInterval(pollState, 500);
 }
@@ -443,19 +442,34 @@ $('btnSolo').onclick = () => {
   $('menu').hidden = true;
 };
 
-$('roomInput').value = 'team' + Math.floor(Math.random() * 900 + 100);
-$('btnMp').onclick = async () => {
-  const code = $('roomInput').value.trim();
-  const ip = $('hostIp').value.trim();
-  const port = $('hostPort').value.trim();
+// Gastgeber: Code holen und den eigenen Raum damit oeffnen
+$('btnInvite').onclick = async () => {
+  const btn = $('btnInvite');
   $('menuErr').textContent = '';
-
-  if (code.length < 3) return ($('menuErr').textContent = 'Raumcode braucht mindestens 3 Zeichen.');
-  if (ip && !/^(https?:\/\/)?[\w.-]+(:\d+)?$/i.test(ip)) return ($('menuErr').textContent = 'Host-IP ist ungültig, z. B. 100.122.33.10.');
-  if (port && !/^\d{1,5}$/.test(port)) return ($('menuErr').textContent = 'Port muss eine Zahl sein, z. B. 3000.');
-
+  btn.disabled = true;
+  btn.textContent = 'Code wird geholt ...';
   try {
-    await joinRoom(code, $('nameInput').value.trim() || 'Spieler', ip, port);
+    const res = await fetch('/api/invite', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Einladen ging nicht.');
+    await joinRoom(data.code, $('nameInput').value.trim() || 'Gastgeber', '', 'du hostest');
+  } catch (err) {
+    $('menuErr').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Freunde einladen';
+  }
+};
+
+// Gast: Code eingeben und rein
+$('btnMp').onclick = async () => {
+  const code = normalizeCode($('codeInput').value);
+  $('menuErr').textContent = '';
+  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+    return ($('menuErr').textContent = 'Der Code hat 6 Zeichen, z. B. K7M2XQ.');
+  }
+  try {
+    await joinRoom(code, $('nameInput').value.trim() || 'Spieler', `${RELAY_URL}/r/${code}`, 'Code ' + code);
   } catch (err) {
     $('menuErr').textContent = err.message;
   }

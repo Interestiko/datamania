@@ -60,14 +60,12 @@
     </div>
     <div class="side">
       <h2>Multiplayer (Koop)</h2>
-      <p>Gleicher Raumcode = gleiches Rechenzentrum. Bis zu 8 Spieler bauen zusammen.</p>
-      <div class="duo">
-        <input id="hostIp" class="wide" placeholder="Host-IP (leer = dieser PC)" maxlength="45" />
-        <input id="hostPort" class="narrow" placeholder="Port" value="3000" maxlength="5" inputmode="numeric" />
-      </div>
-      <input id="roomInput" placeholder="Raumcode, z. B. team42" maxlength="12" />
+      <p>Einer hostet und bekommt einen Code. Die anderen tippen den Code ein. Bis zu 8 Spieler bauen zusammen.</p>
+      <button id="btnInvite">Freunde einladen</button>
+      <p class="or">oder mit Code beitreten</p>
+      <input id="codeInput" placeholder="Code, z. B. K7M2XQ" maxlength="10" autocapitalize="characters" spellcheck="false" />
       <input id="nameInput" placeholder="Dein Name" maxlength="16" />
-      <button id="btnMp">Raum betreten</button>
+      <button id="btnMp">Beitreten</button>
     </div>
     <p class="err" id="menuErr"></p>
   </div>

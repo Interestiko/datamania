@@ -56,7 +56,7 @@ header {
 #hudIncome { color: var(--acc); }
 #hudCompute { color: var(--net); }
 #hudRp { color: #b48cf2; }
-.room b { color: #e879b7; }
+.room b { color: #e879b7; letter-spacing: 2px; user-select: text; }
 
 aside {
   background: var(--panel);
@@ -259,10 +259,13 @@ canvas {
   font: inherit;
 }
 .card input:focus { outline: 1px solid var(--acc); }
-.duo { display: flex; gap: 6px; margin-bottom: 6px; }
-.duo input { margin-bottom: 0; }
-.duo input.wide { flex: 1 1 auto; min-width: 0; }
-.duo input.narrow { flex: 0 0 92px; }
+.card .or {
+  text-align: center;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  margin: 12px 0 6px;
+}
 .card button {
   width: 100%;
   padding: 9px;

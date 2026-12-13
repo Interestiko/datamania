@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Game } from './public/sim.js';
+import { RELAY_URL } from './public/relay-config.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const PORT = Number(process.env.PORT) || 3000;
@@ -73,6 +74,60 @@ async function readJson(req) {
   });
 }
 
+// ---------------- Gastgeber-Code ueber den Vermittlungsserver ----------------
+// Der Host haelt eine offene Anfrage am Relay. Gaeste kommen ueber den Code herein.
+const tunnel = { code: null, token: null, off: true };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Anfrage eines Gastes an den eigenen Server weitergeben
+async function forwardLocal(port, q) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}${q.path}`, {
+      method: q.method === 'GET' ? 'GET' : 'POST',
+      headers: q.body ? { 'content-type': 'application/json' } : {},
+      body: q.body || undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+    return { status: res.status, body: await res.text() };
+  } catch {
+    return { status: 502, body: JSON.stringify({ error: 'Der Host hat nicht geantwortet.' }) };
+  }
+}
+
+async function tunnelLoop(code, token, port) {
+  while (!tunnel.off && tunnel.code === code) {
+    try {
+      const res = await fetch(`${RELAY_URL}/host?code=${code}&token=${token}&wait=25`, {
+        signal: AbortSignal.timeout(35_000),
+      });
+      const data = await res.json().catch(() => ({}));
+      for (const q of data.requests || []) {
+        const answer = await forwardLocal(port, q);
+        fetch(`${RELAY_URL}/reply`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code, token, id: q.id, status: answer.status, body: answer.body }),
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => {});
+      }
+    } catch {
+      await sleep(1000);
+    }
+  }
+}
+
+async function startInvite(port) {
+  const res = await fetch(`${RELAY_URL}/register`, { method: 'POST', signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`Vermittlungsserver antwortet nicht (HTTP ${res.status}).`);
+  const { code, token } = await res.json();
+  tunnel.code = code;
+  tunnel.token = token;
+  tunnel.off = false;
+  tunnelLoop(code, token, port);
+  console.log(`Gastgeber-Code: ${code}`);
+  return code;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
@@ -118,6 +173,15 @@ const server = http.createServer(async (req, res) => {
       const room = rooms.get(String(body.room || '').toLowerCase());
       if (room) { room.players.delete(body.id); room.version++; }
       return json(res, 200, { ok: true });
+    }
+
+    if (path === '/api/invite' && req.method === 'POST') {
+      try {
+        const code = await startInvite(server.address().port);
+        return json(res, 200, { code });
+      } catch (err) {
+        return json(res, 502, { error: err.message || 'Einladen ging nicht.' });
+      }
     }
 
     // statische Dateien
