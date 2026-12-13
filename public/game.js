@@ -207,7 +207,7 @@ window.addEventListener('mouseup', () => {
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
-  view3d.zoom(e.deltaY > 0 ? 1.08 : 0.93);
+  view3d.zoom(e.deltaY > 0 ? 1.08 : 0.93, e.clientX, e.clientY);
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {

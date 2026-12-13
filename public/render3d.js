@@ -200,10 +200,13 @@ export function createRenderer(canvas, getGame) {
   }
 
   // Abstand, bei dem das ganze Feld im Bild liegt.
-  // Gerechnet mit festem Blickwinkel, damit Drehen die Groesse nicht veraendert.
-  function fitDistance() {
+  // Ein fester Wert: er wird fuer mehrere Drehungen gerechnet und der
+  // groesste genommen. Sonst zieht die Kamera beim Drehen dauernd nach.
+  let fitCache = 0;
+
+  function fitAtYaw(yaw) {
     const cp = Math.cos(FIT_PITCH);
-    const dir = [cp * Math.sin(cam.yaw), Math.sin(FIT_PITCH), cp * Math.cos(cam.yaw)];
+    const dir = [cp * Math.sin(yaw), Math.sin(FIT_PITCH), cp * Math.cos(yaw)];
     const x = [dir[2], 0, -dir[0]];
     let len = Math.hypot(x[0], x[1], x[2]) || 1;
     x[0] /= len; x[2] /= len;
@@ -219,16 +222,41 @@ export function createRenderer(canvas, getGame) {
       const oz = o[0] * dir[0] + o[1] * dir[1] + o[2] * dir[2];
       need = Math.max(need, Math.abs(ox) / th + oz, Math.abs(oy) / tv + oz);
     }
-    return need * 1.04;
+    return need;
   }
 
-  function updateCamera() {
-    const dist = fitDistance() * cam.zoom;
-    const cp = Math.cos(cam.pitch);
-    eye[0] = cam.target[0] + dist * cp * Math.sin(cam.yaw);
-    eye[1] = cam.target[1] + dist * Math.sin(cam.pitch);
-    eye[2] = cam.target[2] + dist * cp * Math.cos(cam.yaw);
-    lookAt(view, eye, cam.target, [0, 1, 0]);
+  function fitDistance() {
+    if (!fitCache) {
+      let need = 0;
+      for (let k = 0; k < 8; k++) need = Math.max(need, fitAtYaw((k / 8) * Math.PI * 2));
+      fitCache = need * 1.04;
+    }
+    return fitCache;
+  }
+
+  // Die Kamera folgt dem Ziel weich nach. Das nimmt das Ruckeln der Maus weg.
+  // tx/tz ist die Stelle, auf die die Kamera schaut.
+  const now = { yaw: cam.yaw, pitch: cam.pitch, zoom: cam.zoom, tx: cam.target[0], tz: cam.target[2] };
+  let lastDraw = 0;
+
+  function updateCamera(time) {
+    // Ohne Zeitangabe wird nicht weitergerechnet (z. B. beim Klick-Pruefen).
+    if (Number.isFinite(time)) {
+      const dt = lastDraw ? Math.min(0.1, (time - lastDraw) / 1000) : 0.016;
+      lastDraw = time;
+      const k = 1 - Math.pow(0.0001, dt); // nach etwa 0,15 s fast am Ziel
+      now.yaw += (cam.yaw - now.yaw) * k;
+      now.pitch += (cam.pitch - now.pitch) * k;
+      now.tx += (cam.target[0] - now.tx) * k;
+      now.tz += (cam.target[2] - now.tz) * k;
+    }
+
+    const dist = fitDistance() * now.zoom;
+    const cp = Math.cos(now.pitch);
+    eye[0] = now.tx + dist * cp * Math.sin(now.yaw);
+    eye[1] = cam.target[1] + dist * Math.sin(now.pitch);
+    eye[2] = now.tz + dist * cp * Math.cos(now.yaw);
+    lookAt(view, eye, [now.tx, cam.target[1], now.tz], [0, 1, 0]);
   }
 
   // ---------- Boden und Gitter ----------
@@ -324,6 +352,7 @@ export function createRenderer(canvas, getGame) {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
+      fitCache = 0; // Seitenverhaeltnis hat sich geaendert
     }
   }
 
@@ -337,7 +366,7 @@ export function createRenderer(canvas, getGame) {
   function draw(ctxState) {
     const game = getGame();
     resize();
-    updateCamera();
+    updateCamera(performance.now());
     const aspect = canvas.width / canvas.height;
     perspective(proj, FOV, aspect, 0.5, 400);
     multiply(vp, proj, view);
@@ -397,16 +426,17 @@ export function createRenderer(canvas, getGame) {
     }
   }
 
-  // ---------- Maus -> Feld ----------
-  function pick(clientX, clientY) {
+  // ---------- Maus -> Boden ----------
+  // Punkt auf dem Feld unter der Maus (ungerundet).
+  function groundPoint(clientX, clientY) {
     const r = canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return { x: -1, y: -1 };
+    if (!r.width || !r.height) return null;
     const nx = ((clientX - r.left) / r.width) * 2 - 1;
     const ny = 1 - ((clientY - r.top) / r.height) * 2;
     updateCamera();
     perspective(proj, FOV, canvas.width / canvas.height, 0.5, 400);
     multiply(vp, proj, view);
-    if (!invert(inv, vp)) return { x: -1, y: -1 };
+    if (!invert(inv, vp)) return null;
 
     const un = (z) => {
       const x = inv[0] * nx + inv[4] * ny + inv[8] * z + inv[12];
@@ -418,12 +448,15 @@ export function createRenderer(canvas, getGame) {
     const a = un(-1);
     const b = un(1);
     const dirY = b[1] - a[1];
-    if (Math.abs(dirY) < 1e-6) return { x: -1, y: -1 };
+    if (Math.abs(dirY) < 1e-6) return null;
     const t = -a[1] / dirY;
-    if (t < 0) return { x: -1, y: -1 };
-    const wx = a[0] + (b[0] - a[0]) * t;
-    const wz = a[2] + (b[2] - a[2]) * t;
-    return { x: Math.floor(wx), y: Math.floor(wz) };
+    if (t < 0) return null;
+    return { x: a[0] + (b[0] - a[0]) * t, z: a[2] + (b[2] - a[2]) * t };
+  }
+
+  function pick(clientX, clientY) {
+    const p = groundPoint(clientX, clientY);
+    return p ? { x: Math.floor(p.x), y: Math.floor(p.z) } : { x: -1, y: -1 };
   }
 
   function orbit(dx, dy) {
@@ -433,8 +466,27 @@ export function createRenderer(canvas, getGame) {
   }
 
 
-  function zoom(factor) {
-    cam.zoom = Math.min(2.4, Math.max(0.42, cam.zoom * factor));
+  // Zoomt auf die Stelle unter der Maus. Ohne Mausposition auf die Mitte.
+  function zoom(factor, clientX, clientY) {
+    const before = Number.isFinite(clientX) ? groundPoint(clientX, clientY) : null;
+    const z = Math.min(2.4, Math.max(0.42, cam.zoom * factor));
+    cam.zoom = z;
+    now.zoom = z;
+    if (before) {
+      const after = groundPoint(clientX, clientY);
+      if (after) {
+        cam.target[0] += before.x - after.x;
+        cam.target[2] += before.z - after.z;
+      }
+    }
+    // Weit herausgezoomt wieder auf die Mitte, sonst bleibt das Feld am Rand.
+    const center = now.zoom > 1.2 ? Math.max(0, (1.8 - now.zoom) / 0.6) : 1;
+    cam.target[0] = W / 2 + (cam.target[0] - W / 2) * center;
+    cam.target[2] = H / 2 + (cam.target[2] - H / 2) * center;
+    cam.target[0] = Math.min(W + 2, Math.max(-2, cam.target[0]));
+    cam.target[2] = Math.min(H + 2, Math.max(-2, cam.target[2]));
+    now.tx = cam.target[0];
+    now.tz = cam.target[2];
   }
 
   return { draw, pick, orbit, zoom };
