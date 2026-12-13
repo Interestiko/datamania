@@ -265,20 +265,39 @@ export function createRenderer(canvas, getGame) {
     return mix(RED, YELLOW, Math.max(0, e / 0.8));
   }
 
+  // Kabel und Rohre: ein Knoten in der Mitte, Arme nur dorthin,
+  // wo ein Anschluss ist. So enden freie Kabel sauber in der Kachel.
+  const PIPE_HALF = 0.17;
+  const PIPE_H = 0.14;
+  function pushConduit(data, game, x, y, kind, col) {
+    const joins = (nx, ny) => {
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) return false;
+      const n = game.cells[ny * W + nx];
+      return !!(n && TILES[n].ports.includes(kind));
+    };
+    const a = 0.5 - PIPE_HALF;
+    const b = 0.5 + PIPE_HALF;
+    pushBox(data, x + a, 0, y + a, x + b, PIPE_H, y + b, col, col);
+    if (joins(x + 1, y)) pushBox(data, x + b, 0, y + a, x + 1, PIPE_H, y + b, col, col);
+    if (joins(x - 1, y)) pushBox(data, x, 0, y + a, x + a, PIPE_H, y + b, col, col);
+    if (joins(x, y + 1)) pushBox(data, x + a, 0, y + b, x + b, PIPE_H, y + 1, col, col);
+    if (joins(x, y - 1)) pushBox(data, x + a, 0, y, x + b, PIPE_H, y + b, col, col);
+  }
+
   function rebuildWorld(game) {
     const data = [];
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const t = game.cells[y * W + x];
         if (!t) continue;
+        if (t === 'power' || t === 'cool' || t === 'net') {
+          pushConduit(data, game, x, y, t, rgb(KIND_COL[t]));
+          continue;
+        }
         const h = HEIGHT[t] || 0.6;
-        const isConduit = t === 'power' || t === 'cool' || t === 'net';
-        const inset = isConduit ? 0.3 : 0.08;
-        let top = rgb(COLOR[t] || KIND_COL[TILES[t].ports[0]]);
-        if (isConduit) top = rgb(KIND_COL[t]);
-        if (t === 'server') top = effColor(game.eff[y * W + x] || 0);
-        const side = isConduit ? top : mix(rgb('#243343'), top, 0.72);
-        pushBox(data, x + inset, 0, y + inset, x + 1 - inset, h, y + 1 - inset, side, top);
+        const top = t === 'server' ? effColor(game.eff[y * W + x] || 0) : rgb(COLOR[t] || KIND_COL[TILES[t].ports[0]]);
+        const side = mix(rgb('#243343'), top, 0.72);
+        pushBox(data, x + 0.08, 0, y + 0.08, x + 1 - 0.08, h, y + 1 - 0.08, side, top);
       }
     }
     worldCount = data.length / 9;
