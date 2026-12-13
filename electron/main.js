@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import updater from 'electron-updater';
-import { startServer } from '../server.js';
+import { startServer, setUpdateState } from '../server.js';
 
 const { autoUpdater } = updater;
 const iconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'icon.png');
@@ -31,10 +31,21 @@ async function openGame() {
   await win.loadURL(`http://127.0.0.1:${srv.address().port}/`);
 }
 
+// Update-Stand an das Spiel melden, damit es ihn anzeigen kann
+function watchUpdates() {
+  autoUpdater.on('checking-for-update', () => setUpdateState({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => setUpdateState({ state: 'available', version: info.version, percent: 0 }));
+  autoUpdater.on('update-not-available', () => setUpdateState({ state: 'idle', version: null, percent: 0 }));
+  autoUpdater.on('download-progress', (p) => setUpdateState({ state: 'downloading', percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('update-downloaded', (info) => setUpdateState({ state: 'ready', version: info.version }));
+  autoUpdater.on('error', (err) => setUpdateState({ state: 'error', message: String(err?.message || err).slice(0, 120) }));
+  autoUpdater.checkForUpdatesAndNotify();
+}
+
 app.whenReady().then(async () => {
   await openGame();
   // Updates nur in der fertigen App, nicht in der Entwicklung
-  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify();
+  if (app.isPackaged) watchUpdates();
 });
 
 app.on('window-all-closed', () => app.quit());

@@ -343,6 +343,28 @@ $('btnMp').onclick = async () => {
   }
 };
 
+// ---------------- Version und Update-Stand ----------------
+function updateText(u) {
+  if (!u) return '';
+  if (u.state === 'available') return `Update ${u.version} gefunden`;
+  if (u.state === 'downloading') return `Update ${u.version} wird geladen … ${u.percent}%`;
+  if (u.state === 'ready') return `Update ${u.version} bereit – beim Beenden wird es installiert`;
+  if (u.state === 'error') return 'Update-Prüfung ging nicht';
+  return '';
+}
+
+async function showAppInfo() {
+  try {
+    const res = await fetch('/api/app');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.version) $('appVersion').textContent = 'Version ' + data.version;
+    $('appUpdate').textContent = updateText(data.update);
+  } catch { /* naechster Versuch */ }
+}
+setInterval(showAppInfo, 2000);
+showAppInfo();
+
 window.addEventListener('beforeunload', () => { if (mode === 'mp') leaveRoom(); });
 
 requestAnimationFrame(loop);

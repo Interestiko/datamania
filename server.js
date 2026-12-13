@@ -8,6 +8,13 @@ import { Game } from './public/sim.js';
 import { RELAY_URL } from './public/relay-config.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
+const PKG = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
+
+// Version und Update-Stand fuer die Anzeige im Spiel
+let appInfo = { version: PKG.version, update: { state: 'idle', version: null, percent: 0 } };
+export function setUpdateState(next) {
+  appInfo = { ...appInfo, update: { ...appInfo.update, ...next } };
+}
 const PORT = Number(process.env.PORT) || 3000;
 // 0.0.0.0 = fuer andere Geraete erreichbar (LAN und Tailscale). DM_HOST=127.0.0.1 = nur dieser PC.
 const HOST = process.env.DM_HOST || '0.0.0.0';
@@ -174,6 +181,8 @@ const server = http.createServer(async (req, res) => {
       if (room) { room.players.delete(body.id); room.version++; }
       return json(res, 200, { ok: true });
     }
+
+    if (path === '/api/app' && req.method === 'GET') return json(res, 200, appInfo);
 
     if (path === '/api/invite' && req.method === 'POST') {
       try {

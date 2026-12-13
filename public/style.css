@@ -291,3 +291,14 @@ canvas {
   font-weight: 700;
 }
 .err { color: var(--bad); font-size: 12px; min-height: 16px; margin: 6px 0 0; }
+.card .ver {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--dim);
+  margin: 2px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.card .ver span:last-child { text-align: right; color: var(--acc); }
