@@ -1,10 +1,10 @@
 // DataMania - statischer Server + Koop-Multiplayer (Raeume, kein npm-Paket noetig)
 import http from 'node:http';
 import os from 'node:os';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Game } from './public/sim.js';
+import { Game, W, H } from './public/sim.js';
 import { RELAY_URL } from './public/relay-config.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
@@ -15,6 +15,11 @@ let appInfo = { version: PKG.version, update: { state: 'idle', version: null, pe
 export function setUpdateState(next) {
   appInfo = { ...appInfo, update: { ...appInfo.update, ...next } };
 }
+// Spielstaende liegen als Dateien. Die Desktop-App setzt den Ordner selbst,
+// weil der Browser-Speicher an den Port gebunden ist und der wechselt.
+let saveDir = process.env.DM_SAVES || join(fileURLToPath(new URL('.', import.meta.url)), 'saves');
+const SAVE_ID = /^[a-z0-9-]{4,40}$/;
+
 const PORT = Number(process.env.PORT) || 3000;
 // 0.0.0.0 = fuer andere Geraete erreichbar (LAN und Tailscale). DM_HOST=127.0.0.1 = nur dieser PC.
 const HOST = process.env.DM_HOST || '0.0.0.0';
@@ -57,7 +62,7 @@ function roomState(room) {
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'content-type',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
   'access-control-max-age': '86400',
 };
 
@@ -65,6 +70,48 @@ function json(res, code, data) {
   const body = JSON.stringify(data);
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS });
   res.end(body);
+}
+
+// ---------------- Spielstaende ----------------
+function saveSummary(id, data) {
+  const cells = Array.isArray(data.state && data.state.cells) ? data.state.cells : [];
+  let servers = 0;
+  for (const c of cells) if (c === 'server') servers++;
+  return {
+    id,
+    name: data.name || 'Spielstand',
+    savedAt: data.savedAt || 0,
+    credits: Math.round((data.state && data.state.credits) || 0),
+    servers,
+  };
+}
+
+async function listSaves() {
+  await mkdir(saveDir, { recursive: true });
+  const out = [];
+  for (const f of await readdir(saveDir)) {
+    if (!f.endsWith('.json')) continue;
+    try {
+      const data = JSON.parse(await readFile(join(saveDir, f), 'utf8'));
+      if (data && data.state) out.push(saveSummary(f.slice(0, -5), data));
+    } catch { /* kaputte Datei ueberspringen */ }
+  }
+  out.sort((a, b) => b.savedAt - a.savedAt);
+  return out;
+}
+
+async function saveGame(body) {
+  const state = body.state;
+  if (!state || !Array.isArray(state.cells)) throw new Error('Der Spielstand ist leer.');
+  const name = String(body.name || '').trim().slice(0, 30) || 'Spielstand';
+  const saves = await listSaves();
+  // Gleicher Name ersetzt den alten Spielstand, sonst entsteht ein neuer.
+  const same = saves.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  const id = SAVE_ID.test(String(body.id || '')) ? String(body.id) : (same ? same.id : `${Date.now().toString(36)}-${randId().slice(0, 4)}`);
+  const data = { name, savedAt: Date.now(), app: PKG.version, format: 1, state: { ...state, cells: state.cells.slice(0, W * H) } };
+  await mkdir(saveDir, { recursive: true });
+  await writeFile(join(saveDir, `${id}.json`), JSON.stringify(data), 'utf8');
+  return saveSummary(id, data);
 }
 
 async function readJson(req) {
@@ -184,6 +231,33 @@ const server = http.createServer(async (req, res) => {
 
     if (path === '/api/app' && req.method === 'GET') return json(res, 200, appInfo);
 
+    if (path === '/api/saves' && req.method === 'GET') return json(res, 200, { saves: await listSaves() });
+
+    if (path === '/api/saves' && req.method === 'POST') {
+      try {
+        return json(res, 200, { save: await saveGame(await readJson(req)) });
+      } catch (err) {
+        return json(res, 400, { error: err.message || 'Speichern ging nicht.' });
+      }
+    }
+
+    const saveMatch = path.match(/^\/api\/saves\/([a-z0-9-]+)$/);
+    if (saveMatch && SAVE_ID.test(saveMatch[1])) {
+      const id = saveMatch[1];
+      const file = join(saveDir, `${id}.json`);
+      if (req.method === 'GET') {
+        try {
+          return json(res, 200, { save: { id, ...JSON.parse(await readFile(file, 'utf8')) } });
+        } catch {
+          return json(res, 404, { error: 'Spielstand nicht gefunden.' });
+        }
+      }
+      if (req.method === 'DELETE') {
+        await rm(file, { force: true });
+        return json(res, 200, { ok: true });
+      }
+    }
+
     if (path === '/api/invite' && req.method === 'POST') {
       try {
         const code = await startInvite(server.address().port);
@@ -245,7 +319,8 @@ function logAddresses(srv) {
 }
 
 // port 0 = freier Port (fuer die Desktop-App)
-export function startServer(port = PORT, host = HOST) {
+export function startServer(port = PORT, host = HOST, opts = {}) {
+  if (opts.saveDir) saveDir = opts.saveDir;
   return server.listen(port, host, () => logAddresses(server));
 }
 

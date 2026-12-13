@@ -16,11 +16,14 @@ let hover = { x: -1, y: -1 };
 let painting = false;
 let paintErase = false;
 let lastPainted = -1;
+let paused = false; // im Hauptmenue angehalten
+let started = false; // es gibt ein laufendes Spiel
 let room = null;
 let playerId = null;
 let roomPlayers = [];
 let pollTimer = null;
 let apiBase = ''; // '' = der Server, der diese Seite ausliefert (eigener PC)
+let appVersion = ''; // Version dieser App, fuer den Hinweis bei alten Spielstaenden
 let hostLabel = '';
 
 // Code so lesen, wie der Vermittlungsserver ihn ausgibt.
@@ -51,6 +54,8 @@ async function joinRoom(code, name, base, label) {
   room = data.state.code;
   playerId = data.id;
   mode = 'mp';
+  paused = false;
+  started = true;
   game = new Game();
   applyRemote(data.state);
   $('roomBox').hidden = false;
@@ -101,8 +106,12 @@ function leaveRoom() {
   apiBase = '';
   hostLabel = '';
   mode = 'solo';
+  started = false;
+  paused = false;
+  game = new Game();
   $('roomBox').hidden = true;
   $('menu').hidden = false;
+  $('btnResume').hidden = true;
 }
 
 function act(action) {
@@ -183,7 +192,6 @@ canvas.addEventListener('mousedown', (e) => {
     dragging = true;
     dragX = e.clientX;
     dragY = e.clientY;
-    view3d.setOverview(true); // Uebersicht, damit beim Drehen nichts wegfaellt
     return;
   }
   painting = true;
@@ -195,7 +203,6 @@ window.addEventListener('mouseup', () => {
   painting = false;
   dragging = false;
   lastPainted = -1;
-  view3d.setOverview(false);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('wheel', (e) => {
@@ -294,7 +301,7 @@ let lastUi = 0;
 function loop(now) {
   const dt = Math.min(0.12, (now - last) / 1000);
   last = now;
-  if (mode === 'solo') game.tick(dt);
+  if (mode === 'solo' && !paused) game.tick(dt);
   if (game.dirty) game.recompute();
   view3d.draw({ hover, ok: hoverOk() });
   if (now - lastUi > 100) { updateHud(); lastUi = now; }
@@ -307,6 +314,8 @@ selectTool('server');
 $('btnSolo').onclick = () => {
   game = new Game();
   mode = 'solo';
+  paused = false;
+  started = true;
   $('menu').hidden = true;
 };
 
@@ -343,6 +352,210 @@ $('btnMp').onclick = async () => {
   }
 };
 
+// ---------------- Hauptmenü und Spielstände ----------------
+let saves = []; // zuletzt gezeigte Liste, fuer die Rueckfrage beim Ueberschreiben
+
+function fmtWhen(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function openMenu() {
+  if (mode === 'mp') return leaveRoom();
+  paused = true;
+  $('menuErr').textContent = '';
+  $('saveMsg').textContent = '';
+  $('menu').hidden = false;
+  $('btnResume').hidden = !started;
+  $('btnSave').disabled = !started;
+  if (started && !$('saveName').value) $('saveName').value = 'Spielstand ' + fmtWhen(Date.now());
+  listSaves();
+}
+
+async function listSaves() {
+  const box = $('saveList');
+  try {
+    const res = await fetch('/api/saves');
+    const data = await res.json();
+    saves = data.saves || [];
+    $('saveHint').textContent = saves.length ? '' : 'Noch kein Spielstand. Baue etwas und speichere dann.';
+    box.textContent = '';
+    for (const s of saves) {
+      const row = document.createElement('div');
+      row.className = 'saveRow';
+      const info = document.createElement('div');
+      info.className = 'saveInfo';
+      const title = document.createElement('b');
+      title.textContent = s.name;
+      const sub = document.createElement('span');
+      sub.textContent = `${fmtWhen(s.savedAt)} · ${s.credits} Credits · ${s.servers} Server`;
+      info.append(title, sub);
+      const load = document.createElement('button');
+      load.textContent = 'Laden';
+      load.onclick = () => loadGame(s.id);
+      const del = document.createElement('button');
+      del.className = 'del';
+      del.textContent = 'Löschen';
+      del.onclick = () => removeSave(s.id);
+      row.append(info, load, del);
+      box.append(row);
+    }
+  } catch {
+    $('saveHint').textContent = 'Spielstände konnten nicht geladen werden.';
+  }
+}
+
+async function saveGame() {
+  const name = $('saveName').value.trim();
+  $('saveMsg').textContent = '';
+  if (!started) return ($('saveMsg').textContent = 'Es läuft kein Spiel.');
+  if (!name) return ($('saveMsg').textContent = 'Gib dem Spielstand einen Namen.');
+  // Nicht still ersetzen: erst fragen, wenn der Name schon belegt ist.
+  const same = saves.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  if (same && !confirm(`Es gibt schon einen Spielstand „${same.name}“. Diesen ersetzen?`)) {
+    $('saveHint').textContent = '';
+    return ($('saveMsg').textContent = 'Nicht gespeichert. Wähle einen anderen Namen.');
+  }
+  const btn = $('btnSave');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/saves', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name, state: game.snapshot() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Speichern ging nicht.');
+    await listSaves();
+    $('saveHint').textContent = `Gespeichert: ${data.save.name}`;
+  } catch (err) {
+    $('saveMsg').textContent = err.message;
+  } finally {
+    btn.disabled = !started;
+  }
+}
+
+// Prueft einen Spielstand, bevor er das laufende Spiel ersetzt.
+// Gibt einen Text zurueck, wenn er nicht ladbar ist.
+function checkSave(state) {
+  if (!state || !Array.isArray(state.cells)) return 'Der Spielstand ist beschädigt. Die Karte fehlt.';
+  if (state.cells.length !== W * H) {
+    return `Der Spielstand passt nicht zu diesem Feld (${state.cells.length} statt ${W * H} Kacheln). Er kommt von einer anderen Version.`;
+  }
+  for (const c of state.cells) {
+    if (c && !TILES[c]) return `Der Spielstand enthält ein unbekanntes Gebäude (${c}). Er kommt von einer anderen Version.`;
+  }
+  if (!Number.isFinite(state.credits)) return 'Der Spielstand ist beschädigt. Die Credits fehlen.';
+  return '';
+}
+
+async function loadGame(id) {
+  $('saveMsg').textContent = '';
+  try {
+    const res = await fetch('/api/saves/' + encodeURIComponent(id));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Laden ging nicht.');
+    const save = data.save || {};
+    const problem = checkSave(save.state);
+    // Nichts ersetzen, wenn der Stand nicht passt. Sonst waere das Feld leer.
+    if (problem) return ($('saveMsg').textContent = problem);
+    if (mode === 'mp') leaveRoom();
+    game = new Game();
+    game.applySnapshot(save.state);
+    game.recompute();
+    mode = 'solo';
+    paused = false;
+    started = true;
+    $('saveName').value = save.name || '';
+    const note = save.app && appVersion && save.app !== appVersion
+      ? `Geladen. Hinweis: Der Spielstand wurde mit Version ${save.app} gemacht.`
+      : '';
+    await listSaves();
+    if (note) {
+      // Meldung sichtbar lassen, damit der Hinweis nicht untergeht.
+      $('saveHint').textContent = note;
+      $('btnResume').hidden = false;
+      $('btnSave').disabled = false;
+    } else {
+      $('menu').hidden = true;
+    }
+  } catch (err) {
+    $('saveMsg').textContent = err.message;
+  }
+}
+
+async function removeSave(id) {
+  if (!confirm('Diesen Spielstand löschen?')) return;
+  try {
+    await fetch('/api/saves/' + encodeURIComponent(id), { method: 'DELETE' });
+    await listSaves();
+  } catch {
+    $('saveMsg').textContent = 'Löschen ging nicht.';
+  }
+}
+
+$('btnMenu').onclick = openMenu;
+$('btnResume').onclick = () => { $('menu').hidden = true; paused = false; };
+$('btnSave').onclick = saveGame;
+$('saveName').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveGame(); });
+listSaves();
+
+// ---------------- Schnellspeichern im Spiel ----------------
+const QUICK_NAME = 'Schnellspeicher';
+let toastTimer = null;
+
+function toast(text, bad) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.toggle('bad', !!bad);
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+// Ein fester Platz. Jeder Druck ueberschreibt den letzten Schnellspeicher.
+async function quickSave() {
+  if (mode === 'mp') return toast('Im Koop nicht möglich.', true);
+  if (!started) return toast('Es läuft kein Spiel.', true);
+  const btn = $('btnQuickSave');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/saves', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: QUICK_NAME, state: game.snapshot() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Speichern ging nicht.');
+    toast(`In „${QUICK_NAME}“ gespeichert.`);
+    await listSaves(); // Liste im Hauptmenü aktuell halten
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('btnQuickSave').onclick = quickSave;
+
+// ---------------- Automatisch speichern beim Beenden ----------------
+// sendBeacon geht auch dann noch raus, wenn die Seite schon schliesst.
+const AUTO_NAME = 'Automatisch';
+function autoSave() {
+  if (!started || mode !== 'solo') return;
+  if (!game.cells.some(Boolean)) return; // leeres Feld nicht speichern
+  const body = JSON.stringify({ name: AUTO_NAME, state: game.snapshot() });
+  try {
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon('/api/saves', new Blob([body], { type: 'application/json' }));
+    } else {
+      fetch('/api/saves', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true });
+    }
+  } catch { /* beim Schliessen nicht mehr moeglich */ }
+}
+window.addEventListener('pagehide', autoSave);
+window.addEventListener('beforeunload', autoSave);
+
 // ---------------- Version und Update-Stand ----------------
 function updateText(u) {
   if (!u) return '';
@@ -358,7 +571,7 @@ async function showAppInfo() {
     const res = await fetch('/api/app');
     if (!res.ok) return;
     const data = await res.json();
-    if (data.version) $('appVersion').textContent = 'Version ' + data.version;
+    if (data.version) { appVersion = data.version; $('appVersion').textContent = 'Version ' + data.version; }
     $('appUpdate').textContent = updateText(data.update);
   } catch { /* naechster Versuch */ }
 }

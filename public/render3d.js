@@ -188,8 +188,10 @@ export function createRenderer(canvas, getGame) {
   }
 
   // ---------- Kamera ----------
-  // zoom 1 = ganzes Feld im Bild. Kleiner = naeher heran. Beim Drehen zeigt die Kamera die Uebersicht.
-  const cam = { yaw: 0.62, pitch: 0.78, zoom: 1, overview: false, target: [W / 2, 0, H / 2] };
+  // zoom 1 = ganzes Feld im Bild. Kleiner = naeher heran.
+  // Der Abstand haengt nicht vom Blickwinkel ab, sonst zoomt das Drehen staendig.
+  const cam = { yaw: 0.62, pitch: 0.78, zoom: 1, target: [W / 2, 0, H / 2] };
+  const FIT_PITCH = 0.78; // Blickwinkel, fuer den der Abstand gerechnet wird
   const eye = [0, 0, 0];
   const FOV = (58 * Math.PI) / 180;
   const CORNERS = [];
@@ -197,10 +199,11 @@ export function createRenderer(canvas, getGame) {
     for (const x of [0, W]) for (const z of [0, H]) CORNERS.push([x, y, z]);
   }
 
-  // Abstand, bei dem das ganze Feld im Bild liegt - egal wie gedreht.
+  // Abstand, bei dem das ganze Feld im Bild liegt.
+  // Gerechnet mit festem Blickwinkel, damit Drehen die Groesse nicht veraendert.
   function fitDistance() {
-    const cp = Math.cos(cam.pitch);
-    const dir = [cp * Math.sin(cam.yaw), Math.sin(cam.pitch), cp * Math.cos(cam.yaw)];
+    const cp = Math.cos(FIT_PITCH);
+    const dir = [cp * Math.sin(cam.yaw), Math.sin(FIT_PITCH), cp * Math.cos(cam.yaw)];
     const x = [dir[2], 0, -dir[0]];
     let len = Math.hypot(x[0], x[1], x[2]) || 1;
     x[0] /= len; x[2] /= len;
@@ -220,9 +223,7 @@ export function createRenderer(canvas, getGame) {
   }
 
   function updateCamera() {
-    // Beim Drehen immer die Uebersicht. Danach wieder der eigene Zoom.
-    const zoomNow = cam.overview ? Math.max(1, cam.zoom) : cam.zoom;
-    const dist = fitDistance() * zoomNow;
+    const dist = fitDistance() * cam.zoom;
     const cp = Math.cos(cam.pitch);
     eye[0] = cam.target[0] + dist * cp * Math.sin(cam.yaw);
     eye[1] = cam.target[1] + dist * Math.sin(cam.pitch);
@@ -427,7 +428,8 @@ export function createRenderer(canvas, getGame) {
 
   function orbit(dx, dy) {
     cam.yaw -= dx * 0.006;
-    cam.pitch = Math.min(1.45, Math.max(0.22, cam.pitch + dy * 0.005));
+    // Nicht ganz flach, sonst wird das Feld zur Linie.
+    cam.pitch = Math.min(1.35, Math.max(0.55, cam.pitch + dy * 0.005));
   }
 
 
@@ -435,10 +437,5 @@ export function createRenderer(canvas, getGame) {
     cam.zoom = Math.min(2.4, Math.max(0.42, cam.zoom * factor));
   }
 
-  // true = waehrend des Drehens. Dann bleibt das ganze Feld im Bild.
-  function setOverview(on) {
-    cam.overview = on;
-  }
-
-  return { draw, pick, orbit, zoom, setOverview };
+  return { draw, pick, orbit, zoom };
 }

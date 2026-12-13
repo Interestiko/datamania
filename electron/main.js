@@ -11,7 +11,8 @@ const iconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 let win = null;
 
 async function openGame() {
-  const srv = startServer(0, '127.0.0.1'); // 0 = freier Port, nur lokal erreichbar
+  // Spielstaende in den Benutzerordner, damit sie nach dem Update noch da sind.
+  const srv = startServer(0, '127.0.0.1', { saveDir: path.join(app.getPath('userData'), 'saves') });
   await once(srv, 'listening');
 
   win = new BrowserWindow({
@@ -48,4 +49,5 @@ app.whenReady().then(async () => {
   if (app.isPackaged) watchUpdates();
 });
 
-app.on('window-all-closed', () => app.quit());
+// Kurz warten, damit das automatische Speichern beim Schliessen noch ankommt.
+app.on('window-all-closed', () => setTimeout(() => app.quit(), 500));

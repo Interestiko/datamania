@@ -20,6 +20,8 @@
   </header>
 
   <aside id="toolbar">
+    <button id="btnMenu" class="menuBtn">Hauptmenü</button>
+    <button id="btnQuickSave" class="menuBtn">Speichern</button>
     <h3>Bauen</h3>
     <div id="tools"></div>
     <div class="hint">
@@ -34,6 +36,7 @@
     <div class="stage">
       <canvas id="c"></canvas>
       <div id="warn" class="warn" hidden></div>
+      <div id="toast" class="toast" hidden></div>
     </div>
     <div class="job">
       <div class="jobTop"><span id="jobName">Training 1</span><span id="jobNum">0 / 0 TF</span></div>
@@ -54,6 +57,7 @@
   <div class="card">
     <h1>DATA<span>MANIA</span></h1>
     <p class="sub">Baue ein Rechenzentrum: Strom, Kühlung, LAN-Kabel und Server für das KI-Training.</p>
+    <button id="btnResume" class="primary" hidden>Weiterspielen</button>
     <div class="side">
       <h2>Einzelspieler</h2>
       <p>Baue allein. Läuft direkt im Browser.</p>
@@ -67,6 +71,14 @@
       <input id="codeInput" placeholder="Code, z. B. K7M2XQ" maxlength="10" autocapitalize="characters" spellcheck="false" />
       <input id="nameInput" placeholder="Dein Name" maxlength="16" />
       <button id="btnMp">Beitreten</button>
+    </div>
+    <div class="side">
+      <h2>Spielstände</h2>
+      <p id="saveHint">Noch kein Spielstand.</p>
+      <div id="saveList" class="saves"></div>
+      <p class="err" id="saveMsg"></p>
+      <input id="saveName" placeholder="Name für den Spielstand" maxlength="30" />
+      <button id="btnSave" disabled>Spiel speichern</button>
     </div>
     <p class="err" id="menuErr"></p>
     <p class="ver"><span id="appVersion">Version …</span><span id="appUpdate"></span></p>

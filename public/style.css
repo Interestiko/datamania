@@ -104,6 +104,25 @@ canvas {
   cursor: crosshair;
 }
 
+.toast {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(46, 201, 159, 0.16);
+  border: 1px solid rgba(46, 201, 159, 0.5);
+  color: #a9f0d8;
+  font-size: 12px;
+  pointer-events: none;
+}
+.toast.bad {
+  background: rgba(255, 107, 107, 0.16);
+  border-color: rgba(255, 107, 107, 0.5);
+  color: #ffb4b4;
+}
+
 .warn {
   position: absolute;
   left: 10px;
@@ -171,6 +190,43 @@ canvas {
   padding: 0 4px;
 }
 
+.menuBtn {
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #1d2c3c;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.menuBtn:hover { border-color: var(--acc); }
+
+/* Spielstaende im Menue */
+.saves { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.saveRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 8px;
+}
+.saveInfo { flex: 1; min-width: 0; }
+.saveInfo b { display: block; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saveInfo span { display: block; font-size: 10px; color: var(--dim); }
+.card .saveRow button {
+  width: auto;
+  margin: 0;
+  padding: 4px 9px;
+  font-size: 11px;
+  border-radius: 5px;
+}
+.card .saveRow button.del { color: #ffb4b4; }
+
 .hint {
   margin-top: 12px;
   font-size: 11px;
@@ -225,14 +281,19 @@ canvas {
   position: fixed;
   inset: 0;
   display: flex;
-  align-items: center;
+  /* Passt die Karte nicht ins Fenster, laesst sie sich scrollen. */
+  align-items: flex-start;
   justify-content: center;
+  overflow-y: auto;
+  padding: 18px;
   background: radial-gradient(circle at 50% 40%, #16232f 0%, #05080c 70%);
   z-index: 20;
 }
 #menu[hidden] { display: none; }
 .card {
   width: min(460px, 92vw);
+  margin: auto;
+  flex: none;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -284,6 +345,7 @@ canvas {
   cursor: pointer;
 }
 .card button:hover { border-color: var(--acc); }
+.card button:disabled { opacity: 0.45; cursor: default; border-color: var(--line); }
 .card button.primary {
   background: linear-gradient(180deg, #2ec99f, #1a9c78);
   border-color: #2ec99f;
